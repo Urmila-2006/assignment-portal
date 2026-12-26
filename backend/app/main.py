@@ -11,7 +11,8 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import InterfaceError as SQLAlchemyInterfaceError
 from sqlalchemy.exc import OperationalError as SQLAlchemyOperationalError
 from sqlalchemy.orm import Session
@@ -238,8 +239,26 @@ app.include_router(faculty.router)
 app.include_router(faculty_portal.router)
 
 
+_FRONTEND_DIST_DIR = (
+    Path(settings.FRONTEND_DIST_DIR)
+    if settings.FRONTEND_DIST_DIR.strip()
+    else Path(__file__).resolve().parents[2] / "frontend" / "dist"
+)
+_FRONTEND_INDEX_FILE = _FRONTEND_DIST_DIR / "index.html"
+_FRONTEND_ASSETS_DIR = _FRONTEND_DIST_DIR / "assets"
+
+if _FRONTEND_ASSETS_DIR.is_dir():
+    app.mount(
+        "/assets",
+        StaticFiles(directory=str(_FRONTEND_ASSETS_DIR)),
+        name="frontend-assets",
+    )
+
+
 @app.get("/")
 def service_root():
+    if _FRONTEND_INDEX_FILE.is_file():
+        return FileResponse(str(_FRONTEND_INDEX_FILE))
     return {
         "service": "Assignment Team Registration API",
         "status": "ok",
@@ -316,3 +335,29 @@ def health_check():
 @app.get("/api/portal/status", response_model=PortalAvailabilityResponse)
 def public_portal_status(db: Session = Depends(get_db)):
     return get_portal_availability(db)
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def serve_spa_fallback(full_path: str):
+    if full_path == "api" or full_path.startswith("api/"):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="API endpoint not found.",
+        )
+
+    if _FRONTEND_DIST_DIR.is_dir():
+        try:
+            dist_root = _FRONTEND_DIST_DIR.resolve()
+            candidate = (_FRONTEND_DIST_DIR / full_path).resolve()
+            if candidate.is_relative_to(dist_root) and candidate.is_file():
+                return FileResponse(str(candidate))
+        except Exception:
+            pass
+
+    if _FRONTEND_INDEX_FILE.is_file():
+        return FileResponse(str(_FRONTEND_INDEX_FILE))
+
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Not found.",
+    )

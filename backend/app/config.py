@@ -37,12 +37,18 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("JWT_SECRET_KEY", "JWT_SECRET"),
     )
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(
+        default=480,
+        validation_alias=AliasChoices(
+            "JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "ACCESS_TOKEN_EXPIRE_MINUTES"
+        ),
+    )
     ENVIRONMENT: str = "development"
     ENABLE_API_DOCS: bool = True
     PORT: int = 8000
     AUTO_SEED_ON_STARTUP: bool = True
     STUDENT_DATA_DIR: str = str(BACKEND_DIR / "data")
+    FRONTEND_DIST_DIR: str = ""
     COOKIE_SECURE: bool = False
     COOKIE_SAMESITE: str = ""
     CLIENT_URL: str = ""
@@ -157,7 +163,7 @@ class Settings(BaseSettings):
         query_params = {k.lower(): str(v).lower() for k, v in parsed.query.items()}
         sslmode = query_params.get("sslmode", "")
         connect_args: dict = {}
-        if str(parsed.drivername).lower().startswith("postgresql"):
+        if str(parsed.drivername).lower().startswith("postgres"):
             connect_args["timeout"] = max(2, int(self.DB_CONNECT_TIMEOUT_SECONDS))
         if sslmode in ("verify-ca", "verify-full"):
             connect_args["ssl_context"] = ssl.create_default_context()
@@ -222,6 +228,9 @@ class Settings(BaseSettings):
 
         if self.is_production:
             raw_items.append("https://rgmcseassignment.up.railway.app")
+            public_domain = (os.getenv("RAILWAY_PUBLIC_DOMAIN") or "").strip()
+            if public_domain:
+                raw_items.append(f"https://{public_domain}")
         else:
             raw_items.extend([
                 "http://localhost:5173",
